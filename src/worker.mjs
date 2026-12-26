@@ -10,7 +10,7 @@ import {
   sha256Hex,
 } from "./quant_engine.mjs";
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const ALLOWED_SYMBOLS = new Set(["BTCUSDT", "ETHUSDT", "SOLUSDT", "BTC-USD", "ETH-USD", "SOL-USD"]);
 
 const CORS_HEADERS = {
@@ -121,12 +121,63 @@ export default {
         timestamp: new Date().toISOString(),
         endpoints: [
           "GET /health",
+          "GET /openapi.json",
           "GET /api/microstructure?symbol=BTC-USD&depth=15",
           "GET /api/volatility?symbol=BTC-USD&granularity=3600&limit=72",
+          "GET /api/cross-asset",
           "POST /api/backtest",
           "POST /api/oracle/snapshot",
         ],
       });
+    }
+
+    if (request.method === "GET" && path === "/openapi.json") {
+      return jsonResponse({
+        openapi: "3.1.0",
+        info: {
+          title: "quant-pulse API",
+          version: VERSION,
+          description: "Live L2 Order-Book Microstructure, Realized Volatility (Parkinson, Garman-Klass, EWMA, HAR-RV), Walk-Forward Backtesting & SHA-256 Market Oracle API.",
+        },
+        servers: [{ url: "https://an-arjun-quant-pulse.moonlightlabs.workers.dev" }],
+        paths: {
+          "/health": { get: { summary: "Service health check" } },
+          "/api/microstructure": { get: { summary: "Live Coinbase L2 microprice, spread bps, and weighted OBI" } },
+          "/api/volatility": { get: { summary: "Parkinson, Garman-Klass, EWMA, HAR-RV annualized vol & QLIKE" } },
+          "/api/cross-asset": { get: { summary: "Live cross-asset BTC/ETH/SOL microstructure & HAR-RV summary" } },
+          "/api/backtest": { post: { summary: "Walk-forward strategy backtest (64KiB cap)" } },
+          "/api/oracle/snapshot": { post: { summary: "Deterministic SHA-256 market oracle snapshot" } },
+        },
+      });
+    }
+
+    if (request.method === "GET" && path === "/api/cross-asset") {
+      try {
+        const pairs = ["BTC-USD", "ETH-USD", "SOL-USD"];
+        const rows = await Promise.all(
+          pairs.map(async (pair) => {
+            const [book, feed] = await Promise.all([
+              fetchLiveOrderBook(pair, 10),
+              fetchLiveCandles(pair, 3600, 48),
+            ]);
+            const m = computeMicrostructure(book.bids, book.asks, 10);
+            const v = computeVolatilitySuite(feed.candles, 8760);
+            return {
+              pair,
+              mid_price: m.mid_price,
+              spread_bps: m.spread_bps,
+              obi_weighted: m.obi_weighted,
+              directional_signal: m.directional_signal,
+              ewma_vol_ann: v.ewma_vol_forecast_ann,
+              har_rv_vol_ann: v.har_rv_vol_forecast_ann,
+              vol_compression_ratio: Math.round((v.har_rv_vol_forecast_ann / Math.max(v.ewma_vol_forecast_ann, 1e-6)) * 10000) / 10000,
+            };
+          })
+        );
+        return jsonResponse({ ok: true, timestamp: new Date().toISOString(), version: VERSION, assets: rows });
+      } catch (err) {
+        return jsonResponse({ ok: false, error: err.message || "Cross-asset fetch failed" }, 502);
+      }
     }
 
     if (request.method === "GET" && path === "/api/microstructure") {
