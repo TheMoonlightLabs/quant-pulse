@@ -84,6 +84,16 @@ test("Worker GET /health returns 200 OK JSON", async () => {
   const data = await resp.json();
   assert.equal(data.status, "ok");
   assert.equal(data.service, "quant-pulse");
+  assert.equal(data.version, "1.1.0");
+});
+
+test("Worker GET /openapi.json returns OpenAPI 3.1.0 schema", async () => {
+  const req = new Request("https://example.test/openapi.json");
+  const resp = await worker.fetch(req);
+  assert.equal(resp.status, 200);
+  const data = await resp.json();
+  assert.equal(data.openapi, "3.1.0");
+  assert.ok(data.paths["/api/cross-asset"]);
 });
 
 test("Worker POST /api/backtest works with supplied candles and enforces 413 cap", async () => {
