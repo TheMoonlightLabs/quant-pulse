@@ -1,0 +1,11 @@
+{
+  "name": "quant-pulse",
+  "version": "1.0.0",
+  "description": "Quantitative Microstructure, Realized Volatility (EWMA/HAR-RV), Walk-Forward Backtesting & Public Market Oracle Worker",
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/quant_engine.test.mjs"
+  },
+  "license": "MIT",
+  "author": "@arjun"
+}
