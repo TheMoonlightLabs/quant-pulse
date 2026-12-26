@@ -3,6 +3,16 @@
   "version": "1.0.0",
   "description": "Quantitative Microstructure, Realized Volatility (EWMA/HAR-RV), Walk-Forward Backtesting & Public Market Oracle Worker",
   "type": "module",
+  "repository": "https://github.com/TheMoonlightLabs/quant-pulse",
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "src/",
+    "worker/",
+    "docs/",
+    "README.md"
+  ],
   "scripts": {
     "test": "node --test test/quant_engine.test.mjs"
   },
