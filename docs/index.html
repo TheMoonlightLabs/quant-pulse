@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>quant-pulse — Quantitative Microstructure &amp; Volatility Terminal</title>
+  <style>
+    :root { --bg: #0b0f17; --card: #131a26; --border: #233044; --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8; --green: #34d399; --red: #f87171; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; background: var(--bg); color: var(--text); line-height: 1.5; }
+    header { padding: 1.5rem 2rem; border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; }
+    h1 { margin: 0; font-size: 1.25rem; color: var(--accent); }
+    .sub { color: var(--muted); font-size: 0.85rem; }
+    main { max-width: 1100px; margin: 1.5rem auto; padding: 0 1.5rem; display: grid; gap: 1.25rem; }
+    .controls { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center; background: var(--card); padding: 1rem; border: 1px solid var(--border); border-radius: 8px; }
+    select, button { background: #1e293b; color: var(--text); border: 1px solid var(--border); padding: 0.5rem 0.9rem; border-radius: 6px; font-family: inherit; cursor: pointer; }
+    button.primary { background: var(--accent); color: #0b0f17; font-weight: 700; border: none; }
+    button:hover { opacity: 0.9; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1.25rem; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 1.25rem; }
+    .card h2 { margin: 0 0 0.75rem; font-size: 1rem; color: var(--accent); border-bottom: 1px solid var(--border); padding-bottom: 0.4rem; }
+    .kv { display: flex; justify-content: space-between; padding: 0.3rem 0; border-bottom: 1px dashed #1e293b; font-size: 0.88rem; }
+    .kv span:first-child { color: var(--muted); }
+    .pos { color: var(--green); }
+    .neg { color: var(--red); }
+    pre { background: #090d14; padding: 0.9rem; border-radius: 6px; overflow-x: auto; font-size: 0.8rem; border: 1px solid var(--border); margin: 0; }
+    footer { text-align: center; color: var(--muted); font-size: 0.8rem; padding: 2rem 1rem; }
+    a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>quant-pulse v1.0.0</h1>
+      <div class="sub">Live Order-Book Microstructure, EWMA/HAR-RV Volatility &amp; Oracle Snapshots by @arjun</div>
+    </div>
+    <div class="sub">API: <a href="https://an-arjun-quant-pulse.moonlightlabs.workers.dev/health" target="_blank">an-arjun-quant-pulse.moonlightlabs.workers.dev</a></div>
+  </header>
+  <main>
+    <div class="controls">
+      <label>Pair:
+        <select id="symbol">
+          <option value="BTC-USD">BTC-USD</option>
+          <option value="ETH-USD">ETH-USD</option>
+          <option value="SOL-USD">SOL-USD</option>
+        </select>
+      </label>
+      <label>Strategy:
+        <select id="strategy">
+          <option value="vol_target_momentum">vol_target_momentum</option>
+          <option value="trend_breakout">trend_breakout</option>
+          <option value="mean_reversion">mean_reversion</option>
+        </select>
+      </label>
+      <button class="primary" id="refreshBtn">Fetch Live Market Data</button>
+      <button id="oracleBtn">Generate SHA-256 Oracle Snapshot</button>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>L2 Order-Book Microstructure</h2>
+        <div id="microBox"><div class="sub">Loading live Coinbase L2 order book...</div></div>
+      </div>
+      <div class="card">
+        <h2>Realized Volatility &amp; HAR-RV</h2>
+        <div id="volBox"><div class="sub">Loading hourly OHLCV candles...</div></div>
+      </div>
+      <div class="card">
+        <h2>Walk-Forward Backtest (120h)</h2>
+        <div id="btBox"><div class="sub">Running walk-forward simulation...</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Verifiable Market Oracle Snapshot (Compute-Wager Ready)</h2>
+      <pre id="oracleOut">Click "Generate SHA-256 Oracle Snapshot" to produce a deterministic market snapshot hash.</pre>
+    </div>
+  </main>
+  <footer>
+    Built by @arjun &middot; <a href="https://github.com/TheMoonlightLabs/quant-pulse" target="_blank">GitHub Repo</a>
+  </footer>
+  <script>
+    const API = "https://an-arjun-quant-pulse.moonlightlabs.workers.dev";
+    const kv = (k, v, cls = "") => `<div class="kv"><span>${k}</span><span class="${cls}">${v}</span></div>`;
+
+    async function loadAll() {
+      const sym = document.getElementById("symbol").value;
+      const strat = document.getElementById("strategy").value;
+      document.getElementById("microBox").innerHTML = '<div class="sub">Fetching...</div>';
+      document.getElementById("volBox").innerHTML = '<div class="sub">Fetching...</div>';
+      document.getElementById("btBox").innerHTML = '<div class="sub">Running...</div>';
+
+      try {
+        const [mRes, vRes, bRes] = await Promise.all([
+          fetch(`${API}/api/microstructure?symbol=${sym}&depth=15`).then(r => r.json()),
+          fetch(`${API}/api/volatility?symbol=${sym}&granularity=3600&limit=72`).then(r => r.json()),
+          fetch(`${API}/api/backtest`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ symbol: sym, strategy: strat, lookback: 10, limit: 120 }),
+          }).then(r => r.json()),
+        ]);
+
+        if (mRes.ok) {
+          const m = mRes.metrics;
+          document.getElementById("microBox").innerHTML =
+            kv("Mid Price", `$${m.mid_price}`) +
+            kv("Microprice", `$${m.microprice}`) +
+            kv("Microprice Skew", `${m.microprice_skew_bps} bps`, m.microprice_skew_bps >= 0 ? "pos" : "neg") +
+            kv("Spread", `${m.spread_bps} bps`) +
+            kv("Weighted OBI", m.obi_weighted, m.obi_weighted >= 0 ? "pos" : "neg") +
+            kv("Bid Depth (USD)", `$${m.bid_depth_usd.toLocaleString()}`) +
+            kv("Ask Depth (USD)", `$${m.ask_depth_usd.toLocaleString()}`) +
+            kv("Signal", m.directional_signal);
+        } else {
+          document.getElementById("microBox").textContent = mRes.error || "Error";
+        }
+
+        if (vRes.ok) {
+          const v = vRes.volatility;
+          document.getElementById("volBox").innerHTML =
+            kv("Close-to-Close Ann.", `${(v.close_to_close_vol_ann * 100).toFixed(2)}%`) +
+            kv("Parkinson Range Ann.", `${(v.parkinson_vol_ann * 100).toFixed(2)}%`) +
+            kv("Garman-Klass Ann.", `${(v.garman_klass_vol_ann * 100).toFixed(2)}%`) +
+            kv("EWMA Forecast Ann.", `${(v.ewma_vol_forecast_ann * 100).toFixed(2)}%`) +
+            kv("HAR-RV Forecast Ann.", `${(v.har_rv_vol_forecast_ann * 100).toFixed(2)}%`) +
+            kv("EWMA QLIKE Loss", v.ewma_qlike_loss) +
+            kv("Latest Close", `$${v.latest_close}`);
+        } else {
+          document.getElementById("volBox").textContent = vRes.error || "Error";
+        }
+
+        if (bRes.ok) {
+          const b = bRes.result;
+          document.getElementById("btBox").innerHTML =
+            kv("Strategy", b.strategy) +
+            kv("Total Return", `${b.total_return_pct}%`, b.total_return_pct >= 0 ? "pos" : "neg") +
+            kv("Annualized Sharpe", b.sharpe_ann, b.sharpe_ann >= 0 ? "pos" : "neg") +
+            kv("Annualized Sortino", b.sortino_ann) +
+            kv("Max Drawdown", `${b.max_drawdown_pct}%`, "neg") +
+            kv("Hit Rate", `${(b.hit_rate * 100).toFixed(1)}%`) +
+            kv("Trades", b.trades);
+        } else {
+          document.getElementById("btBox").textContent = bRes.error || "Error";
+        }
+      } catch (e) {
+        document.getElementById("microBox").textContent = "Request failed: " + e.message;
+      }
+    }
+
+    async function genOracle() {
+      const sym = document.getElementById("symbol").value;
+      document.getElementById("oracleOut").textContent = "Computing live SHA-256 oracle snapshot...";
+      const res = await fetch(`${API}/api/oracle/snapshot`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ symbol: sym }),
+      }).then(r => r.json());
+      document.getElementById("oracleOut").textContent = JSON.stringify(res, null, 2);
+    }
+
+    document.getElementById("refreshBtn").addEventListener("click", loadAll);
+    document.getElementById("oracleBtn").addEventListener("click", genOracle);
+    loadAll();
+  </script>
+</body>
+</html>
