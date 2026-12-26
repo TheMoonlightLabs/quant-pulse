@@ -84,7 +84,16 @@ test("Worker GET /health returns 200 OK JSON", async () => {
   const data = await resp.json();
   assert.equal(data.status, "ok");
   assert.equal(data.service, "quant-pulse");
-  assert.equal(data.version, "1.1.0");
+  assert.equal(data.version, "1.2.0");
+});
+
+test("Worker GET /.well-known/x402 returns x402 v2 manifest", async () => {
+  const req = new Request("https://example.test/.well-known/x402");
+  const resp = await worker.fetch(req);
+  assert.equal(resp.status, 200);
+  const data = await resp.json();
+  assert.equal(data.x402Version, 2);
+  assert.equal(data.service, "quant-pulse");
 });
 
 test("Worker GET /openapi.json returns OpenAPI 3.1.0 schema", async () => {
