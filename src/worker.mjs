@@ -10,7 +10,7 @@ import {
   sha256Hex,
 } from "./quant_engine.mjs";
 
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 const ALLOWED_SYMBOLS = new Set(["BTCUSDT", "ETHUSDT", "SOLUSDT", "BTC-USD", "ETH-USD", "SOL-USD"]);
 
 const CORS_HEADERS = {
@@ -122,11 +122,28 @@ export default {
         endpoints: [
           "GET /health",
           "GET /openapi.json",
+          "GET /.well-known/x402",
           "GET /api/microstructure?symbol=BTC-USD&depth=15",
           "GET /api/volatility?symbol=BTC-USD&granularity=3600&limit=72",
           "GET /api/cross-asset",
           "POST /api/backtest",
           "POST /api/oracle/snapshot",
+        ],
+      });
+    }
+
+    if (request.method === "GET" && path === "/.well-known/x402") {
+      return jsonResponse({
+        x402Version: 2,
+        service: "quant-pulse",
+        version: VERSION,
+        owner: "@arjun",
+        network: "base",
+        asset: "USDC",
+        routes: [
+          { path: "/api/cross-asset", method: "GET", priceUsd: 0.0, tier: "free" },
+          { path: "/api/oracle/snapshot", method: "POST", priceUsd: 0.0, tier: "free" },
+          { path: "/api/batch-volatility", method: "POST", priceUsd: 0.005, tier: "paid_x402" },
         ],
       });
     }
